@@ -1,0 +1,421 @@
+---
+title: "Ontario Fruit Crops Analysis"
+author: 'By: Sadad Mahmood, Arno Peng, Zain Rizvi'
+date: "2026-03-23"
+output:
+  pdf_document:
+    df_print: paged
+---
+
+```{r setup, include=FALSE}
+knitr::opts_chunk$set(echo = FALSE)
+```
+
+# Goal of Analysis:
+
+The goal of this analysis is to examine how the farm value of Ontario fruit crops is related to production and harvested area, and whether there is a meaningful change in farm value between 2024 and 2025. Secondly, we wish to study the underlying causes determining the movement of the value of the crops between the years. This focuses on examining the production, harvesting, and change in price for each individual fruit and understanding this within the wider context of the farm value.
+
+# Research Question
+
+* What are the summary statistics for Ontario crops, and what differences can be observed between the years 2024 and 2025?
+
+* Which crops yielded the highest farm value, and which saw the most drastic year-over-year percentage changes?
+
+* Does a non-linear relationship exist between crop production and total farm value?
+
+# Background on Data:
+
+The dataset to be analyzed is the "Area, Production and Farm Value of Specified Commercial Fruit Crops" dataset. This is a comprehensive dataset used as a source of food and agriculture statistics for Ontario. It is collected by the Ontario Ministry of Agriculture, Food and Agribusiness in co-operation with the Agriculture Division of Statistics Canada and maintained on the Ontario data catalogue.
+
+The dataset covers the full time frame from January 1, 2024, to Dec 31, 2025 and gives crop-level detail on harvested area, market production, crop pricing, and total farm value. We aim to use these variables to understand the relationship between farm and crop statistics and the valuation of the farm over the years.
+
+The ministry has aggregated data from multiple sources for 2024, being the "Fruit and Vegetable Survey, Statistics Canada", the "Ontario Tender Fruit Producers' Marketing Board Annual Report" and the "Grape Growers of Ontario Annual Report". The 2025 data comes from the aforementioned sources alongside the "Ontario Apple Growers Annual Report" to create its respective dataset.
+
+An important detail when conducting our analysis is that certain values are not reported due to confidentiality restrictions. These apply to the 2024 high bush blueberry statistics, the 2025 pear production and price, as well as the 2025 sour cherry price and farm value. These missing data points limit the meaningful comparisons that can be made for these specific fruits between the years.
+
+Overall, we can understand this dataset to be reliable and robust for its scope being drawn together from multiple sources, yet still having some minor gaps which slightly limit our results
+
+# Description of Variables
+
+Crop: type of fruit
+
+Area: harvested area measured in acres
+
+Production: marketed production measured in thousands of pounds
+
+Value: total farm value measured in thousands of dollars
+
+```{r, warning=FALSE, message=FALSE}
+# Data Preparation Code - Page 1
+library(readxl)
+library(dplyr)
+library(tidyverse)
+library(ggplot2)
+library(kableExtra)
+
+data_raw <- read_excel("fruit_all24-25_en.xlsx")
+
+data_2025 <- data_raw[c(3:21),]
+data_2024 <- data_raw[c(40:58),]
+colnames(data_2025) <- c("Crop", "Area", "Production", "Price", "Value")
+colnames(data_2024) <- c("Crop", "Area", "Production", "Price", "Value")
+
+################################################################################
+
+```
+
+# Hypothesis Testing (Paired t-test)
+
+Let $d_i = \text{Value}_{2025,i} - \text{Value}_{2024,i}$, where $d_i$ is the difference in farm value for crop i.
+
+We test:
+
+$H_0: \mu_d = 0$
+
+$H_a: \mu_d \neq 0$
+
+```{r}
+# Hypothesis Testing (Paired t-test) Code - Page 2
+paired <- merge(
+  data_2025[, c("Crop", "Value")],
+  data_2024[, c("Crop", "Value")],
+  by = "Crop",
+  suffixes = c("_2025", "_2024")
+)
+
+paired <- paired %>%
+  filter(Value_2025 != "x", Value_2024 != "x")
+
+paired$Value_2025 <- as.numeric(paired$Value_2025)
+paired$Value_2024 <- as.numeric(paired$Value_2024)
+
+d <- paired$Value_2025 - paired$Value_2024
+d
+
+var(d)
+sd(d)
+
+t.test(d)
+
+################################################################################
+
+```
+Since the data points are dependent and we are estimating the mean without knowing the true variance, we use a paired t-test to compare the crop values between 2024 and 2025.
+
+From the output, the test statistic is t=0.25621 with df=15, and the p-value is 0.8013. Since this p-value is much larger than 0.05, we fail to reject $H_0$.
+
+Therefore, the data does not provide enough evidence that the average farm value changed significantly between 2024 and 2025. 
+
+The sample mean difference of 492.6875 points to a marginal increase in 2025; however, this growth is statistically insignificant given the massive variance (59,165,830) within the paired differences. When evaluated against a standard deviation of roughly 7,692, an average increase of 493 is considerably small, illustrating the large variance within the matched data. 
+
+In addition, the 95% confidence interval $(-3606.013, 4591.388)$ contains 0, which agrees with the conclusion of there being no significant mean change.
+
+
+\pagebreak
+# Bootstrap
+
+```{r}
+# Bootstrap Code - Page 3
+boot_function <- function() {
+  boot_s <- sample(d, size = length(d), replace = TRUE)
+  return(mean(boot_s))
+}
+
+boot_means <- replicate(10000, boot_function())
+
+quantile(boot_means, c(0.025, 0.975))
+
+################################################################################
+
+```
+
+To verify our t-test results, we utilized bootstrapping by resampling the year-over-year changes in farm value 10,000 times with replacement. The 95% bootstrap confidence interval includes 0, so the bootstrap results suggest that there is no significant change in mean farm value between 2024 and 2025. This agrees with the paired t-test result.
+
+```{r}
+data_2025$Year <- 2025
+data_2024$Year <- 2024
+
+fruit_all <- rbind(data_2025, data_2024)
+
+################################################################################
+
+```
+
+```{r}
+fruit_clean <- fruit_all %>%
+  filter(Value != "x", Production != "x", Area != "x") %>%
+  mutate(
+    Value = as.numeric(Value),
+    Production = as.numeric(Production),
+    Area = as.numeric(Area),
+    Year = as.factor(Year)
+  )
+
+################################################################################
+
+```
+
+# Data Tables
+
+```{r}
+# Data Tables Code - Page 3-4
+# Table 1 Code - Page 3
+summarytable <- fruit_clean %>%
+  group_by(Year) %>%
+  summarize(
+    Avg_Farm_Value = round(mean(Value), 2),
+    Avg_Production = round(mean(Production), 2),
+    Avg_Area = round(mean(Area), 2)
+  ) %>% 
+  as.data.frame()
+
+
+summarytable %>%
+  kable(
+    caption = "<b><font size='5'>Table 1: Average Farm Value, Production, and Harvested Area by Year</font></b>",
+    align = "c",              
+    format.args = list(big.mark = ",")
+  )
+
+
+################################################################################
+
+```
+
+Table 1 shows the aggregate summary statistics for Ontario fruit crops in 2024 and 2025. This allows us to understand the industry's year-over-year performance. From this table, we observe that there is a 1% increase in average farm value, 6% increase in average production, and a 2% increase in average area.
+
+```{r}
+# Table 2 Code - Page 3
+crops_by_value <- fruit_clean %>%
+  filter(Year == "2025") %>%
+  arrange(desc(Value)) %>%
+  select(Crop, Area, Production, Value) %>%
+  rename(
+    Area_Acres = Area, 
+    Production_000_lbs = Production, 
+    Farm_Value_000s = Value
+  ) %>% 
+  as.data.frame()
+
+
+crops_by_value %>%
+  kable(
+    caption = "<b><font size='5'>Table 2: Highest Value Fruit Crops in Ontario (2025)</font></b>",
+    align = "c",              
+    format.args = list(big.mark = ",")
+  )
+
+################################################################################
+
+```
+
+Table 2 showcases the value of fruits from greatest to least in Ontario for the year 2025. Sorting the data by value reveals which crops contribute the most to the agricultural economy with this data.
+
+We observe that only a few crops have production over 100,000,000 lbs, being apples, grapes, and watermelons. These fruits also have the largest acres harvested with the exception of peaches. This suggests that these crops in particular may be of significant importance in comparison to the other, less harvested and produced crops.
+
+\pagebreak
+
+```{r}
+# Table 3 Code - Page 4
+yearoveryear <- fruit_clean %>%
+  select(Crop, Year, Value) %>%
+  pivot_wider(names_from = Year, values_from = Value, names_prefix = "Year_") %>%
+  mutate(Difference = Year_2025 - Year_2024) %>%
+  mutate(percentage_change = round((Difference / Year_2024) * 100, 2)) %>%
+  arrange(desc(Difference)) %>% 
+  rename(
+    Value_2024 = Year_2024, 
+    Value_2025 = Year_2025,
+    '% Change' = percentage_change
+  ) %>% 
+  as.data.frame()
+
+
+yearoveryear %>%
+  kable(
+    caption = "<b><font size='5'>Table 3: Year-over-Year Change in Farm Value by Crop</font></b>",
+    align = "c",              
+    format.args = list(big.mark = ",")
+  )
+
+
+
+################################################################################
+
+```
+
+Table 3 compares the farm value of each crop between 2024 and 2025. The Difference column shows just how much each crop's value changed, year-over-year. We observe the largest changes coming from strawberries, grapes, and watermelons between the years. Interestingly, we also notice an increase of 617.84% of apricots between the years, while apples experienced a 17.25% drop, and blueberries, low bush, suffered a 35.05% drop. Our data for cherries, pears, and blueberries here is missing due to confidentiality restrictions within the original dataset; we only have data provided for one year for each.
+
+\pagebreak
+
+# Graphs
+
+## Graph 1
+
+```{r}
+# Graphs Code - Page 5-7
+# Graph 1 Code - Page 5
+ggplot(fruit_clean, aes(x = Year, y = Value, fill = Year)) +
+  geom_boxplot() +
+  labs(
+    title = "Distribution of Farm Value (2024 vs 2025)",
+    x = "Year",
+    y = "Farm Value ($'000)"
+  )
+
+################################################################################
+
+```
+
+The boxplot compares the overall distribution of farm values between 2024 and 2025. The y-axis represents the total farm value. The coloured boxes show that most of the crops have a low value. However, there are some huge outliers represented by the dots near the top of the graph. These represent the crops that make up most of the industry's revenue, namely Apples and Grapes. Visually, the median and spread of the data look very similar across both years. This visual observation supports our earlier paired t-test result, which failed to reject the null hypothesis and found no significant mean change in farm value.
+
+\pagebreak
+
+## Graph 2
+
+```{r}
+# Graph 2 Code - Page 6
+ggplot(fruit_clean, aes(x = Production, y = Value, color = Year)) +
+  geom_point(size = 3, alpha = 0.7) +
+  labs(
+    title = "Marketed Production vs. Farm Value",
+    x = "Marketed Production ('000 lbs)",
+    y = "Farm Value ($'000)",
+    color = "Year"
+  )
+
+################################################################################
+
+```
+
+This scatter plot showcases the relationship between the physical marketed production of the fruit crops and their total farm value. We can see that there is a positive trend, where higher crop production leads to higher overall farm value. We observe that the vast majority of crops are in the bottom left corner, indicating that they have both low value and low production. The graph also seems to be a curve instead of being linear. This is because of a few crops that have both very high value and production, leading to the curve's shape. This also showcases how the agricultural economy relies on a select number of fruits. As the graph is a curve, we will use a polynomial regression model later on in the report.
+
+\pagebreak
+
+## Graph 3
+
+```{r}
+# Graph 3 Code - Page 7
+ggplot(fruit_clean, aes(x = Area, y = Value, color = Year)) +
+  geom_point(size = 3, alpha = 0.7) +
+  labs(
+    title = "Harvested Area vs. Farm Value",
+    x = "Area Harvested (acres)",
+    y = "Farm Value ($'000)",
+    color = "Year"
+  )
+
+################################################################################
+
+```
+
+This scatter plot showcases how the total harvested area relates to the farm value for each crop. While there is a general positive trend, where crops that require more land increase the total farm value, the data points are much more spread out than in the previous graph. This is to be expected, since different fruit crops have vastly different financial value per acre. Thus, "Area" provides distinct information from "Production". So we will use "Area" as a separate predictor variable in our regression model.
+
+\pagebreak
+
+# Regression Analysis
+
+```{r, warning=FALSE, message=FALSE}
+# Regression Analysis Code - Page 8
+fruit_reg <- fruit_all %>%
+  filter(Value != "x", Production != "x", Area != "x") %>%
+  mutate(
+    Value = as.numeric(Value),
+    Production = as.numeric(Production),
+    Area = as.numeric(Area)
+  )
+# value = beta0 + beta1 x production + beta2 x area + beta3 x production^2 + noise
+model_poly <- lm(Value ~ Production + I(Production^2) + Area, data = fruit_reg)
+summary(model_poly)
+
+
+# Plot our model
+g <- ggplot(fruit_reg, aes(Production, Value, label = paste(Crop, Year)))
+
+g + geom_point() + geom_text(vjust = -1.5, size = 2.5, check_overlap = TRUE) +
+  geom_smooth(method = "lm", formula = y ~ x + I(x^2), se = T) + 
+  labs(title = "Figure 1: Relationship Between Production vs Value",
+       x = "Production ('000 lbs)",
+       y = "Farm Value ($'000s)")
+
+################################################################################
+
+```
+
+Using a polynomial regression model of the form\
+$$\text{Value} = \beta_0 + \beta_1(\text{Production}) + \beta_2(\text{Area}) + \beta_3(\text{Production}^2) + \text{noise}$$,\
+we estimate the following equation:
+
+$$
+\text{Value} = 4861 + 0.03524(\text{Production}) + 0.0000003149(\text{Production}^2) + 5.856(\text{Area})
+$$
+
+The intercept is approximately **\$4,861,000**, which shows the baseline with 0 production and 0 area, we would not see any value close to this realistically, though.
+
+Examining the linear term of production suggests that for every 1,000-pound increase in production, farm value increases by about **\$35**. The squared term shows a quadratic relationship, showing greater increases in value with greater production.
+
+The model predicts that every 1-acre increase in farm area gives an increase of **\$5,856** in value, making it the strongest and most influential predictor in the model.
+
+Overall, this regression supports our earlier findings from the graphs, showing that both production and area are important in determining value; however, both contribute to value in different manners.
+
+# Cross Validation
+
+```{r}
+# Cross Validation Code - Page 9
+set.seed(321)
+group_ind <- sample(rep(1:5, length.out = nrow(fruit_reg)))
+rmse <- vector()
+
+for (k in 1:5) {
+  train <- fruit_reg[group_ind != k, ]
+  test  <- fruit_reg[group_ind == k, ]
+  
+  fit <- lm(Value ~ Production + I(Production^2) + Area, data = train)
+  pred <- predict(fit, newdata = test)
+  
+  rmse[k] <- sqrt(mean((test$Value - pred)^2))
+}
+
+mean(rmse)
+```
+
+In cross-validation on OLS model with basis function, the objective function we aim to minimize is the mean squared error (MSE), which is equivalent to minimizing the root mean square error (RMSE, i.e., its square root). This is because calculating Beta = argmin(weights: beta0, beta1, beta2, beta3) (true value - predicted value)^2 is the same as calculating the square root of Beta, since the square root is an increasing function. This will measure how close our predicted values are to the farm's true values.
+
+Using 5-fold CV, we obtained an RMSE of 21970.91, meaning that on average, our model’s predictions differ from the actual farm values by about 21,971 (in thousands of dollars).
+
+Although the RMSE of 21970.91 appears large, farm values themselves are also large, so this error should be interpreted relative to the spread of the response variable. Comparing RMSE to the standard deviation of Value, along with reporting R2, gives a better sense of model quality.
+
+```{r}
+# SD of crop values
+sd(fruit_reg$Value)
+
+# R-squared from fitted model
+summary(model_poly)$r.squared
+```
+The standard deviation is around 43548 and the CV RMSE is around 21970, giving a ratio of about 0.50. This means prediction error is half the data’s variability.
+
+The R2 value of 0.966 indicates that the model explains about 96.6% of the variation in farm value.
+
+Note that R2 tells us how well the fitted coefficients explain the variation in the data used to fit the model, while cross-validation RMSE tells us how well the model predicts unseen data.
+
+The model fits the training data very well, but its predictive performance is only moderate. This may suggest some overfitting. 
+We can add a penalty term, $\lambda||w||^2$ such that $w$ is a vector of coefficients, to the objective function. This shrinks the coefficients, making the model less sensitive to noise and helping reduce overfitting.
+\pagebreak
+
+# Summary
+
+From our analysis, we can conclude that there is no significant change in mean crop value from 2024 to 2025. We reach this conclusion from our paired t-test and bootstrap results; we fail to find evidence of a significant change in mean farm value between 2024 and 2025.
+
+Examining Table 3, we collect a broader understanding of this. While some crops did see a big jump in value from 2024 to 2025, such as strawberries and total melons, both receiving a 20% increase in value, other crops, namely apples, have gone down 20% in value.
+
+Our Graphs agree with this explanation as well. We see in Graphs 2 and 3 that the lesser produced and harvested crops tend to have seen an increase, while a few of the more produced and harvested have a big decrease, which balances this out.
+
+Finally, understanding our regression analysis further reinforces the same results. Looking at the area and production in both 2024 and 2025 in Table 1, our model would predict a slightly higher value in 2025 due to both area and production increasing. However, we see that the amount these variables increased by is quite small, thus not showing a significant change. This agrees with the findings we see on actual farm value and earlier results.
+
+Overall, our results suggest that while there are noticeable changes in individual crop production between 2024 and 2025, we find these fluctuations mostly balance out in value across all our crops. This, alongside a relatively stable farm area between the years, explains why we see similar yet slightly increased farm value between 2024 and 2025.
+
+# Appendix of Code
+
+```{r ref.label=knitr::all_labels(), echo=TRUE, eval=FALSE}
+
+```
